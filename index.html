@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAID & LVM — Debian 13</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600;700&family=Exo+2:wght@700;800;900&display=swap');
+:root{
+  --bg:#08090d;--bg2:#0d0f16;
+  --blue:#4488ff;--cyan:#22d3e0;--green:#3ddc84;
+  --amber:#ffb84d;--red:#ff5252;--orange:#ff8c42;
+  --text:#b8c8f0;--dim:rgba(184,200,240,.35);--brd:rgba(68,136,255,.2);
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:var(--bg);color:var(--text);font-family:'Fira Code',monospace;font-size:13px;min-height:100vh;display:flex;flex-direction:column;}
+/* HEADER */
+#hdr{background:#0a1128;border-bottom:2px solid rgba(68,136,255,.3);padding:0 20px;height:52px;display:flex;align-items:center;gap:14px;flex-shrink:0;}
+.htitle{font-family:'Exo 2',sans-serif;font-weight:900;font-size:19px;letter-spacing:.08em;color:#fff;}
+.htitle .r{color:var(--orange);}.htitle .l{color:var(--cyan);}
+.htag{font-size:9px;letter-spacing:.2em;padding:2px 8px;border:1px solid var(--brd);color:var(--dim);}
+#hdr-stats{margin-left:auto;display:flex;gap:20px;}
+.hs{text-align:center;}.hs .v{font-family:'Exo 2',sans-serif;font-size:17px;font-weight:800;}.hs .l{font-size:7px;letter-spacing:.15em;color:var(--dim);}
+/* MAIN */
+#wrap{display:flex;flex:1;overflow:hidden;}
+/* LEFT */
+#left{width:230px;min-width:230px;background:var(--bg2);border-right:1px solid var(--brd);display:flex;flex-direction:column;overflow:hidden;}
+.ph{padding:8px 12px;border-bottom:1px solid var(--brd);background:rgba(68,136,255,.04);}
+.ph h3{font-family:'Exo 2',sans-serif;font-size:10px;font-weight:700;letter-spacing:.2em;color:#6ba3ff;text-transform:uppercase;}
+#type-list{padding:5px;display:flex;flex-direction:column;gap:3px;flex-shrink:0;}
+.tbtn{padding:7px 9px;cursor:pointer;border:1px solid var(--brd);background:rgba(10,17,40,.5);transition:all .15s;display:flex;align-items:center;gap:7px;}
+.tbtn:hover{border-color:rgba(68,136,255,.5);background:rgba(68,136,255,.08);}
+.tbtn.active{border-color:var(--blue);background:rgba(68,136,255,.13);}
+.tbtn .ti{font-size:15px;}.tbtn .tinfo{flex:1;}
+.tbtn .tname{font-family:'Exo 2',sans-serif;font-weight:700;font-size:11px;color:#e0e8ff;letter-spacing:.05em;}
+.tbtn.active .tname{color:#fff;}.tbtn .tsub{font-size:8.5px;color:var(--dim);}.tbtn .tcmd{font-size:8px;color:var(--cyan);margin-top:1px;}
+#disk-area{flex:1;overflow-y:auto;border-top:1px solid var(--brd);padding:4px 0;}
+#disk-area::-webkit-scrollbar{width:2px;}#disk-area::-webkit-scrollbar-thumb{background:var(--brd);}
+.dlabel{padding:5px 12px 2px;font-size:8px;letter-spacing:.2em;color:rgba(68,136,255,.4);text-transform:uppercase;}
+.dcard{margin:2px 7px;padding:6px 9px;border:1px solid var(--brd);background:rgba(10,17,40,.5);font-size:10px;}
+.dcard.inuse{border-color:rgba(255,140,66,.4);background:rgba(255,140,66,.04);}
+.dcard.lvm{border-color:rgba(61,220,132,.4);background:rgba(61,220,132,.04);}
+.dcard.failed{border-color:rgba(255,82,82,.4);background:rgba(255,82,82,.06);}
+.dcard-row{display:flex;align-items:center;gap:6px;}
+.dname{font-family:'Exo 2',sans-serif;font-size:11px;font-weight:700;color:#e0e8ff;}
+.drole{margin-left:auto;font-size:8px;padding:1px 5px;border:1px solid;letter-spacing:.08em;}
+.drole.free{color:var(--dim);border-color:var(--brd);}.drole.raid{color:var(--orange);border-color:rgba(255,140,66,.4);}
+.drole.lvm{color:var(--green);border-color:rgba(61,220,132,.4);}.drole.fail{color:var(--red);border-color:rgba(255,82,82,.4);}
+/* CENTER */
+#center{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0;}
+#info-bar{padding:8px 14px;background:rgba(68,136,255,.04);border-bottom:1px solid var(--brd);font-size:10.5px;color:var(--dim);line-height:1.5;flex-shrink:0;}
+#info-bar b{color:#6ba3ff;}#info-bar code{color:var(--cyan);background:rgba(34,211,224,.08);padding:0 4px;}
+/* GUIDE */
+#guide-box{background:#050610;border-bottom:2px solid rgba(68,136,255,.18);padding:10px 14px;flex-shrink:0;}
+#guide-title{font-family:'Exo 2',sans-serif;font-size:9.5px;font-weight:700;letter-spacing:.2em;color:#6ba3ff;text-transform:uppercase;margin-bottom:7px;display:flex;align-items:center;gap:8px;}
+#guide-title::after{content:'';flex:1;height:1px;background:rgba(68,136,255,.15);}
+#guide-steps{display:flex;flex-direction:column;gap:3px;max-height:180px;overflow-y:auto;}
+#guide-steps::-webkit-scrollbar{width:2px;}#guide-steps::-webkit-scrollbar-thumb{background:var(--brd);}
+.step{display:flex;gap:9px;align-items:flex-start;padding:5px 8px;border:1px solid rgba(68,136,255,.08);}
+.step.active-step{border-color:rgba(68,136,255,.4);background:rgba(68,136,255,.06);}
+.step.done-step{border-color:rgba(61,220,132,.22);background:rgba(61,220,132,.03);}
+.snum{font-family:'Exo 2',sans-serif;font-weight:800;font-size:13px;color:rgba(68,136,255,.35);min-width:18px;}
+.step.active-step .snum{color:var(--blue);}.step.done-step .snum{color:var(--green);}
+.stxt{flex:1;font-size:9.5px;line-height:1.5;}.stxt b{color:#e0e8ff;}.stxt code{color:var(--cyan);background:rgba(34,211,224,.08);padding:0 3px;font-size:9px;}
+.sbtn{font-family:'Fira Code',monospace;font-size:9px;padding:4px 11px;border:1px solid rgba(68,136,255,.4);color:#6ba3ff;background:rgba(68,136,255,.1);cursor:pointer;white-space:nowrap;transition:all .12s;flex-shrink:0;}
+.sbtn:hover{background:rgba(68,136,255,.2);}.sbtn:disabled{opacity:.3;cursor:not-allowed;}
+/* TERMINAL */
+#term-wrap{flex:1;overflow:hidden;display:flex;flex-direction:column;}
+#term{flex:1;overflow-y:auto;padding:10px 14px;background:#040406;font-family:'Fira Code',monospace;font-size:11.5px;line-height:1.7;}
+#term::-webkit-scrollbar{width:3px;}#term::-webkit-scrollbar-thumb{background:var(--brd);}
+.tl{margin:0;}.tp{color:var(--green);}.tc{color:#6ba3ff;}.to{color:var(--dim);}
+.tok{color:var(--green);}.terr{color:var(--red);}.tinf{color:var(--cyan);}.tcmt{color:rgba(68,136,255,.32);}
+.tcur{display:inline-block;width:8px;height:13px;background:#6ba3ff;vertical-align:middle;margin-left:2px;animation:bl .9s step-end infinite;}
+@keyframes bl{50%{opacity:0}}
+/* CTRL */
+#ctrl{padding:8px 14px;border-top:1px solid var(--brd);background:var(--bg2);display:flex;gap:6px;align-items:center;flex-shrink:0;flex-wrap:wrap;}
+.btn{font-family:'Fira Code',monospace;font-size:10px;padding:6px 13px;border:1px solid var(--brd);color:var(--dim);background:transparent;cursor:pointer;transition:all .15s;}
+.btn:hover{background:rgba(68,136,255,.07);border-color:rgba(68,136,255,.4);color:var(--text);}
+.btn:disabled{opacity:.3;cursor:not-allowed;}
+.btn.primary{border-color:rgba(68,136,255,.45);color:#6ba3ff;}
+.btn.primary:hover{background:rgba(68,136,255,.15);}
+.btn.g{border-color:rgba(61,220,132,.4);color:var(--green);}.btn.g:hover{background:rgba(61,220,132,.1);}
+.btn.r{border-color:rgba(255,82,82,.4);color:var(--red);}.btn.r:hover{background:rgba(255,82,82,.1);}
+.spd-wrap{margin-left:auto;display:flex;align-items:center;gap:7px;font-size:9px;color:var(--dim);}
+input[type=range].spd{-webkit-appearance:none;width:70px;height:2px;background:var(--brd);outline:none;}
+input[type=range].spd::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:10px;border-radius:50%;background:var(--blue);cursor:pointer;}
+/* RIGHT */
+#right{width:210px;min-width:210px;background:var(--bg2);border-left:1px solid var(--brd);display:flex;flex-direction:column;overflow:hidden;}
+.rsc{flex:1;overflow-y:auto;}
+.rsc::-webkit-scrollbar{width:2px;}
+.rsc::-webkit-scrollbar-thumb{background:var(--brd);}
+.rblock{padding:9px 11px;border-bottom:1px solid rgba(68,136,255,.07);}
+.rbt{font-family:'Exo 2',sans-serif;font-size:9px;font-weight:700;letter-spacing:.18em;color:#6ba3ff;text-transform:uppercase;margin-bottom:6px;}
+.mrow{display:flex;justify-content:space-between;margin-bottom:3px;font-size:9.5px;}
+.ml{color:var(--dim);}.mv{font-weight:600;}.mv.g{color:var(--green);}.mv.b{color:#6ba3ff;}.mv.o{color:var(--orange);}.mv.r{color:var(--red);}
+.segbar{height:7px;display:flex;gap:1px;margin:4px 0 1px;}
+.seg{height:100%;min-width:2px;}
+.ctbl{width:100%;border-collapse:collapse;font-size:8.5px;margin-top:3px;}
+.ctbl th{padding:3px 4px;text-align:left;color:#6ba3ff;border-bottom:1px solid var(--brd);font-size:8px;letter-spacing:.08em;}
+.ctbl td{padding:3px 4px;border-bottom:1px solid rgba(68,136,255,.05);color:var(--dim);}
+.ctbl tr.hi td{color:var(--text);background:rgba(68,136,255,.07);}
+.ctbl td.g{color:var(--green);}.ctbl td.r{color:var(--red);}.ctbl td.o{color:var(--orange);}
+/* NOTIF */
+#notif{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--bg2);border:1px solid var(--brd);border-top:2px solid var(--blue);padding:7px 18px;font-size:10.5px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:999;white-space:nowrap;}
+#notif.show{opacity:1;}.notif-ok{border-top-color:var(--green)!important;color:var(--green);}
+.notif-err{border-top-color:var(--red)!important;color:var(--red);}.notif-warn{border-top-color:var(--amber)!important;color:var(--amber);}
+</style>
+</head>
+<body>
+<header id="hdr">
+  <span style="font-size:20px">🖥️</span>
+  <div class="htitle"><span class="r">RAID</span> <span style="color:rgba(184,200,240,.3)">&amp;</span> <span class="l">LVM</span> — Debian 13</div>
+  <span class="htag">mdadm · lvm2 · Aulas Práticas</span>
+  <div id="hdr-stats">
+    <div class="hs"><div class="v" id="h-arrays" style="color:var(--orange)">0</div><div class="l">ARRAYS</div></div>
+    <div class="hs"><div class="v" id="h-lvs" style="color:var(--green)">0</div><div class="l">LVs</div></div>
+    <div class="hs"><div class="v" id="h-cap" style="color:#c084fc">0G</div><div class="l">CAPACITY</div></div>
+  </div>
+</header>
+<div id="wrap">
+<div id="left">
+  <div class="ph"><h3>Tipo de Configuração</h3></div>
+  <div id="type-list">
+    <div class="tbtn active" id="tb-raid0"   onclick="selectType('raid0')">  <div class="ti">⚡</div><div class="tinfo"><div class="tname">RAID 0</div><div class="tsub">Striping puro</div><div class="tcmd">--level=0</div></div></div>
+    <div class="tbtn"        id="tb-raid1"   onclick="selectType('raid1')">  <div class="ti">🔁</div><div class="tinfo"><div class="tname">RAID 1</div><div class="tsub">Espelho (mirror)</div><div class="tcmd">--level=1</div></div></div>
+    <div class="tbtn"        id="tb-raid5"   onclick="selectType('raid5')">  <div class="ti">🔺</div><div class="tinfo"><div class="tname">RAID 5</div><div class="tsub">Paridade distribuída</div><div class="tcmd">--level=5</div></div></div>
+    <div class="tbtn"        id="tb-raid6"   onclick="selectType('raid6')">  <div class="ti">🛡️</div><div class="tinfo"><div class="tname">RAID 6</div><div class="tsub">Paridade dupla</div><div class="tcmd">--level=6</div></div></div>
+    <div class="tbtn"        id="tb-raid10"  onclick="selectType('raid10')"> <div class="ti">🚀</div><div class="tinfo"><div class="tname">RAID 10</div><div class="tsub">Mirror + Stripe</div><div class="tcmd">--level=10</div></div></div>
+    <div class="tbtn"        id="tb-lvm"     onclick="selectType('lvm')">    <div class="ti">📦</div><div class="tinfo"><div class="tname">LVM</div><div class="tsub">PV → VG → LV</div><div class="tcmd">lvcreate</div></div></div>
+    <div class="tbtn"        id="tb-lvm-raid" onclick="selectType('lvm-raid')"><div class="ti">🏆</div><div class="tinfo"><div class="tname">LVM + RAID</div><div class="tsub">Combinado</div><div class="tcmd">md0 → PV → VG</div></div></div>
+  </div>
+  <div id="disk-area">
+    <div class="dlabel">Discos (6 × 20GB)</div>
+    <div id="disk-list"></div>
+  </div>
+</div>
+<div id="center">
+  <div id="info-bar">← Selecione um tipo à esquerda para começar.</div>
+  <div id="guide-box">
+    <div id="guide-title">📋 Guia Passo a Passo</div>
+    <div id="guide-steps"><div style="font-size:9.5px;color:var(--dim);padding:4px">Selecione um tipo para ver os passos.</div></div>
+  </div>
+  <div id="term-wrap">
+    <div id="term">
+      <div class="tl"><span class="tcmt"># ═══════════════════════════════════════════════════════</span></div>
+      <div class="tl"><span class="tcmt">#  RAID &amp; LVM — Debian 13 (Trixie)</span></div>
+      <div class="tl"><span class="tcmt">#  Projeto: Aulas Práticas — Configurar LVM e RAID</span></div>
+      <div class="tl"><span class="tcmt"># ═══════════════════════════════════════════════════════</span></div>
+      <div class="tl"></div>
+      <div class="tl"><span class="tp">root@debian13</span><span class="to">:~# </span><span class="tc">lsblk -d -o NAME,SIZE</span></div>
+      <div class="tl"><span class="to">NAME  SIZE</span></div>
+      <div class="tl"><span class="to">sda    20G</span></div>
+      <div class="tl"><span class="to">sdb    20G</span></div>
+      <div class="tl"><span class="to">sdc    20G</span></div>
+      <div class="tl"><span class="to">sdd    20G</span></div>
+      <div class="tl"><span class="to">sde    20G</span></div>
+      <div class="tl"><span class="to">sdf    20G</span></div>
+      <div class="tl"></div>
+      <div class="tl"><span class="tp">root@debian13</span><span class="to">:~# </span><span class="tcur"></span></div>
+    </div>
+  </div>
+  <div id="ctrl">
+    <button class="btn primary" id="btn-run"    onclick="runCurrentStep()" disabled>▶ EXECUTAR PASSO</button>
+    <button class="btn r"       id="btn-fail"   onclick="doFail()"         style="display:none">⚡ SIMULAR FALHA</button>
+    <button class="btn g"       id="btn-repair" onclick="doRepair()"       style="display:none">↩ REPARAR</button>
+    <button class="btn"                          onclick="clearTerm()">LIMPAR</button>
+    <button class="btn"                          onclick="resetAll()">↺ RESET TOTAL</button>
+    <div class="spd-wrap">VEL:<input type="range" class="spd" id="spd" min="1" max="5" value="3"><span id="spd-lbl">3×</span></div>
+  </div>
+</div>
+<div id="right">
+  <div class="ph"><h3>Status</h3></div>
+  <div class="rsc">
+    <div class="rblock">
+      <div class="rbt">Espaço</div>
+      <div class="mrow"><span class="ml">Raw total</span><span class="mv b">120 GB</span></div>
+      <div class="mrow"><span class="ml">Útil (array)</span><span class="mv g" id="s-avail">—</span></div>
+      <div class="mrow"><span class="ml">Overhead</span><span class="mv o" id="s-over">—</span></div>
+      <div class="mrow"><span class="ml">Eficiência</span><span class="mv" id="s-eff">—</span></div>
+      <div class="segbar" id="segbar"><div class="seg" style="flex:6;background:rgba(68,136,255,.12)"></div></div>
+    </div>
+    <div class="rblock"><div class="rbt">Arrays mdadm</div><div id="arr-list" style="font-size:9px;color:rgba(68,136,255,.25)">Nenhum array</div></div>
+    <div class="rblock"><div class="rbt">Volumes LVM</div><div id="lv-list" style="font-size:9px;color:rgba(68,136,255,.25)">Nenhum LV</div></div>
+    <div class="rblock">
+      <div class="rbt">Comparativo</div>
+      <table class="ctbl" id="ctbl">
+        <tr><th>Tipo</th><th>Cap</th><th>Falhas</th></tr>
+        <tr id="c0" ><td>RAID 0</td><td class="g">100%</td><td class="r">0</td></tr>
+        <tr id="c1" ><td>RAID 1</td><td class="o">50%</td><td class="g">1</td></tr>
+        <tr id="c5" ><td>RAID 5</td><td class="o">n-1</td><td class="g">1</td></tr>
+        <tr id="c6" ><td>RAID 6</td><td class="r">n-2</td><td class="g">2</td></tr>
+        <tr id="c10"><td>RAID 10</td><td class="o">50%</td><td class="g">1+</td></tr>
+      </table>
+    </div>
+    <div class="rblock">
+      <div class="rbt">Referência</div>
+      <div style="font-size:8.5px;line-height:2;color:var(--dim)">
+        <div style="color:var(--cyan)">cat /proc/mdstat</div>
+        <div style="color:var(--cyan)">mdadm --detail /dev/md0</div>
+        <div style="color:var(--green)">pvdisplay</div>
+        <div style="color:var(--green)">vgdisplay</div>
+        <div style="color:var(--green)">lvdisplay</div>
+        <div style="color:var(--amber)">lsblk -f</div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+<div id="notif"></div>
+<script>
+/* ═══ STATE ═══ */
+var disks=[
+  {id:'sda',role:'free',failed:false},{id:'sdb',role:'free',failed:false},
+  {id:'sdc',role:'free',failed:false},{id:'sdd',role:'free',failed:false},
+  {id:'sde',role:'free',failed:false},{id:'sdf',role:'free',failed:false}
+];
+var currentType='raid0', running=false, currentStepIndex=0, steps=[], failDone=false;
+
+/* ═══ GUIDES ═══ */
+var GUIDES={
+raid0:{label:'RAID 0 — Striping',
+  info:'<b>RAID 0 (Striping):</b> Divide dados em blocos distribuídos entre discos. <b>Sem tolerância a falhas</b> — 1 disco falhou = tudo perdido. Dobra a performance. Usa <code>mdadm --create --level=0</code>',
+  disksNeeded:2, cap:function(n,s){return n*s;}, overhead:function(){return 0;},
+  steps:function(d){return[
+    {label:'Instalar mdadm',desc:'Instala a ferramenta <b>mdadm</b> que gerencia arrays RAID.',btn:'Instalar mdadm',
+     lines:[{c:'cm',v:'# Passo 1 — Instalar mdadm'},{c:'p+c',v:'apt install mdadm -y'},{c:'o',v:'Reading package lists... Done'},{c:'ok',v:'mdadm instalado com sucesso (v4.2)'}]},
+    {label:'Zerar superblocos',desc:'Limpa metadados RAID anteriores de <b>/dev/'+d[0]+'</b> e <b>/dev/'+d[1]+'</b>.',btn:'Limpar discos',
+     lines:[{c:'cm',v:'# Passo 2 — Limpar metadados RAID dos discos'},{c:'p+c',v:'mdadm --zero-superblock /dev/'+d[0]+' /dev/'+d[1]},{c:'o',v:'mdadm: Unrecognised md component - /dev/'+d[0]},{c:'ok',v:'Superblocos zerados (mensagem acima é normal em disco virgem)'}]},
+    {label:'Criar RAID 0',desc:'Cria <b>/dev/md0</b> com 2 discos em modo RAID 0. <b>Atenção: sem redundância!</b>',btn:'▶ Criar RAID 0',
+     action:function(){disks.slice(0,2).forEach(function(d){d.role='raid';});renderDisks();createArray('raid0');},
+     lines:[{c:'cm',v:'# Passo 3 — Criar o array RAID 0'},{c:'p+c',v:'mdadm --create /dev/md0 \\'},{c:'p+c',v:'  --level=0 \\'},{c:'p+c',v:'  --raid-devices=2 \\'},{c:'p+c',v:'  /dev/'+d[0]+' /dev/'+d[1]},{c:'ok',v:'mdadm: array /dev/md0 started.'},{c:'',v:''},{c:'p+c',v:'cat /proc/mdstat'},{c:'o',v:'md0 : active raid0 '+d[1]+'[1] '+d[0]+'[0]'},{c:'ok',v:'RAID 0 ativo — 40GB disponíveis (2×20GB)'}]},
+    {label:'Formatar e montar',desc:'Formata com <b>ext4</b> e monta em <b>/mnt/raid0</b>.',btn:'Formatar e montar',
+     lines:[{c:'cm',v:'# Passo 4 — Formatar e montar'},{c:'p+c',v:'mkfs.ext4 -F /dev/md0'},{c:'ok',v:'Writing superblocks: done'},{c:'p+c',v:'mkdir -p /mnt/raid0 && mount /dev/md0 /mnt/raid0'},{c:'ok',v:'/dev/md0   39G  28K  37G  1%  /mnt/raid0'}]},
+    {label:'Salvar no boot',desc:'Persiste em <b>mdadm.conf</b> e <b>fstab</b>.',btn:'Salvar',final:true,
+     lines:[{c:'p+c',v:'mdadm --detail --scan >> /etc/mdadm/mdadm.conf'},{c:'p+c',v:"echo '/dev/md0 /mnt/raid0 ext4 defaults,nofail 0 0' >> /etc/fstab"},{c:'p+c',v:'update-initramfs -u'},{c:'ok',v:'✓ RAID 0 pronto — 40GB, performance máxima, SEM redundância'},{c:'cm',v:'# Agora clique SIMULAR FALHA para ver o que acontece!'}]}
+  ];}},
+
+raid1:{label:'RAID 1 — Mirror',
+  info:'<b>RAID 1 (Espelho):</b> Duplica dados em ambos os discos. <b>Tolera 1 falha</b>. Se um disco morrer, o outro continua. Capacidade = 1 disco. Usa <code>mdadm --create --level=1</code>',
+  disksNeeded:2, cap:function(n,s){return s;}, overhead:function(n,s){return s;},
+  steps:function(d){return[
+    {label:'Preparar discos',desc:'Instala mdadm e zera superblocos de <b>/dev/'+d[0]+'</b> e <b>/dev/'+d[1]+'</b>.',btn:'Preparar',
+     lines:[{c:'cm',v:'# RAID 1 — Espelho'},{c:'p+c',v:'apt install mdadm -y'},{c:'ok',v:'mdadm instalado'},{c:'p+c',v:'mdadm --zero-superblock /dev/'+d[0]+' /dev/'+d[1]},{c:'ok',v:'Discos preparados'}]},
+    {label:'Criar RAID 1',desc:'Cria o espelho. Após criado o Linux <b>sincroniza</b> os dados entre os discos automaticamente.',btn:'▶ Criar RAID 1',
+     action:function(){disks.slice(0,2).forEach(function(d){d.role='raid';});renderDisks();createArray('raid1');},
+     lines:[{c:'p+c',v:'mdadm --create /dev/md0 \\'},{c:'p+c',v:'  --level=1 \\'},{c:'p+c',v:'  --raid-devices=2 \\'},{c:'p+c',v:'  /dev/'+d[0]+' /dev/'+d[1]},{c:'ok',v:'mdadm: array /dev/md0 started.'},{c:'',v:''},{c:'p+c',v:'cat /proc/mdstat'},{c:'o',v:'md0 : active raid1 '+d[1]+'[1] '+d[0]+'[0]'},{c:'o',v:'      [2/2] [UU]  resync = 23.5% finish=1.1min'},{c:'ok',v:'RAID 1 ativo — 20GB espelhados'}]},
+    {label:'Formatar e montar',desc:'20GB úteis (metade do raw de 40GB). Formata e monta.',btn:'Formatar',
+     lines:[{c:'p+c',v:'mkfs.ext4 -F /dev/md0 && mkdir -p /mnt/raid1'},{c:'ok',v:'Filesystem criado'},{c:'p+c',v:'mount /dev/md0 /mnt/raid1 && df -h /mnt/raid1'},{c:'ok',v:'/dev/md0  20G  28K  19G  1%  /mnt/raid1'}]},
+    {label:'Salvar',desc:'Persiste configuração.',btn:'Salvar',final:true,
+     lines:[{c:'p+c',v:'mdadm --detail --scan >> /etc/mdadm/mdadm.conf'},{c:'p+c',v:"echo '/dev/md0 /mnt/raid1 ext4 defaults,nofail 0 0' >> /etc/fstab"},{c:'ok',v:'✓ RAID 1 pronto — 20GB espelhados, tolera 1 falha'},{c:'cm',v:'# Clique SIMULAR FALHA para ver o RAID 1 sobreviver!'}]}
+  ];}},
+
+raid5:{label:'RAID 5 — Paridade Distribuída',
+  info:'<b>RAID 5:</b> Distribui dados <i>e</i> paridade entre N discos. <b>Tolera 1 falha</b>. Cap = (N-1)×disco. 3 discos × 20GB → 40GB úteis + 20GB paridade. Usa <code>--level=5 --raid-devices=3</code>',
+  disksNeeded:3, cap:function(n,s){return (n-1)*s;}, overhead:function(n,s){return s;},
+  steps:function(d){return[
+    {label:'Preparar 3 discos',desc:'RAID 5 exige <b>mínimo 3 discos</b>. Usando <b>'+d[0]+'</b>, <b>'+d[1]+'</b> e <b>'+d[2]+'</b>.',btn:'Preparar',
+     lines:[{c:'cm',v:'# RAID 5 — mínimo 3 discos'},{c:'p+c',v:'apt install mdadm -y'},{c:'ok',v:'mdadm instalado'},{c:'p+c',v:'mdadm --zero-superblock /dev/'+d[0]+' /dev/'+d[1]+' /dev/'+d[2]},{c:'ok',v:'3 discos preparados'}]},
+    {label:'Criar RAID 5',desc:'3×20GB → <b>40GB úteis + 20GB paridade</b>. Paridade distribuída entre os discos.',btn:'▶ Criar RAID 5',
+     action:function(){disks.slice(0,3).forEach(function(d){d.role='raid';});renderDisks();createArray('raid5');},
+     lines:[{c:'p+c',v:'mdadm --create /dev/md0 \\'},{c:'p+c',v:'  --level=5 \\'},{c:'p+c',v:'  --raid-devices=3 \\'},{c:'p+c',v:'  /dev/'+d[0]+' /dev/'+d[1]+' /dev/'+d[2]},{c:'ok',v:'mdadm: array /dev/md0 started.'},{c:'o',v:'md0 : active raid5 '+d[2]+'[2] '+d[1]+'[1] '+d[0]+'[0]'},{c:'o',v:'      41943040 blocks level 5  [3/2] [UU_]'},{c:'o',v:'      [=========>..........]  recovery = 47.1%'},{c:'ok',v:'RAID 5 criando — 40GB disponíveis quando sync terminar'}]},
+    {label:'Adicionar hot-spare',desc:'<b>Hot-spare</b>: disco reserva. Se um falhar, o spare entra <b>automaticamente</b> e reconstrói.',btn:'Adicionar spare',
+     action:function(){disks[3].role='raid';renderDisks();},
+     lines:[{c:'cm',v:'# Hot-spare: disco de reposição automática'},{c:'p+c',v:'mdadm /dev/md0 --add /dev/'+d[3]+' --spare'},{c:'ok',v:'mdadm: added /dev/'+d[3]+' as hot spare'},{c:'p+c',v:'mdadm --detail /dev/md0 | tail -5'},{c:'ok',v:'     3    8      48      -   spare  /dev/'+d[3]}]},
+    {label:'Formatar e salvar',desc:'Formata com <b>XFS</b> (ótimo para RAID) e persiste configuração.',btn:'Finalizar',final:true,
+     lines:[{c:'p+c',v:'mkfs.xfs /dev/md0 && mkdir -p /mnt/raid5'},{c:'ok',v:'Filesystem XFS criado'},{c:'p+c',v:'mount /dev/md0 /mnt/raid5 && df -h /mnt/raid5'},{c:'ok',v:'/dev/md0  40G  312M  40G  1%  /mnt/raid5'},{c:'p+c',v:'mdadm --detail --scan >> /etc/mdadm/mdadm.conf'},{c:'ok',v:'✓ RAID 5 pronto — 40GB úteis, hot-spare '+d[3]+', tolera 1 falha'},{c:'cm',v:'# Clique SIMULAR FALHA para ver o hot-spare entrar!'}]}
+  ];}},
+
+raid6:{label:'RAID 6 — Paridade Dupla',
+  info:'<b>RAID 6:</b> Dois blocos de paridade (P e Q). <b>Tolera 2 falhas simultâneas</b>. 4×20GB → 40GB úteis. Ideal para arrays grandes onde dupla falha é possível. Usa <code>--level=6 --raid-devices=4</code>',
+  disksNeeded:4, cap:function(n,s){return (n-2)*s;}, overhead:function(n,s){return 2*s;},
+  steps:function(d){return[
+    {label:'Preparar 4 discos',desc:'RAID 6 exige <b>mínimo 4 discos</b>. Usando <b>'+d[0]+'–'+d[3]+'</b>.',btn:'Preparar',
+     lines:[{c:'cm',v:'# RAID 6 — paridade dupla, 4 discos'},{c:'p+c',v:'mdadm --zero-superblock /dev/'+d[0]+' /dev/'+d[1]+' /dev/'+d[2]+' /dev/'+d[3]},{c:'ok',v:'4 discos preparados'}]},
+    {label:'Criar RAID 6',desc:'4×20GB → <b>40GB úteis + 40GB paridade dupla (P+Q)</b>. Eficiência 50% mas tolera 2 falhas.',btn:'▶ Criar RAID 6',
+     action:function(){disks.slice(0,4).forEach(function(d){d.role='raid';});renderDisks();createArray('raid6');},
+     lines:[{c:'p+c',v:'mdadm --create /dev/md0 \\'},{c:'p+c',v:'  --level=6 \\'},{c:'p+c',v:'  --raid-devices=4 \\'},{c:'p+c',v:'  /dev/'+d[0]+' /dev/'+d[1]+' /dev/'+d[2]+' /dev/'+d[3]},{c:'ok',v:'mdadm: array /dev/md0 started.'},{c:'o',v:'     Raid Level : raid6'},{c:'o',v:'     Array Size : 40894464 (39.00 GiB)'},{c:'ok',v:'RAID 6 ativo — 40GB com P+Q (paridade dupla)'}]},
+    {label:'Formatar e salvar',desc:'Formata com ext4 otimizado e persiste.',btn:'Finalizar',final:true,
+     lines:[{c:'p+c',v:'mkfs.ext4 -F -E stride=128,stripe-width=256 /dev/md0'},{c:'ok',v:'Filesystem criado com parâmetros otimizados'},{c:'p+c',v:'mkdir -p /mnt/raid6 && mount /dev/md0 /mnt/raid6'},{c:'ok',v:'/dev/md0  39G  28K  37G  1%  /mnt/raid6'},{c:'p+c',v:'mdadm --detail --scan >> /etc/mdadm/mdadm.conf'},{c:'ok',v:'✓ RAID 6 pronto — 40GB, tolera 2 falhas simultâneas'},{c:'cm',v:'# Clique SIMULAR FALHA para ver o RAID 6 sobreviver a 2 discos!'}]}
+  ];}},
+
+raid10:{label:'RAID 10 — Stripe + Mirror',
+  info:'<b>RAID 10 (1+0):</b> Espelhos com striping. Par1: sda+sdb | Par2: sdc+sdd. <b>Tolera 1 falha por par</b>. 4×20GB → 40GB. Máxima performance + redundância. Usa <code>--level=10 --layout=n2</code>',
+  disksNeeded:4, cap:function(n,s){return (n/2)*s;}, overhead:function(n,s){return (n/2)*s;},
+  steps:function(d){return[
+    {label:'Preparar 4 discos',desc:'Par 1: <b>'+d[0]+'+'+d[1]+'</b> (espelhados) | Par 2: <b>'+d[2]+'+'+d[3]+'</b> (espelhados). Dados distribuídos entre os pares.',btn:'Preparar',
+     lines:[{c:'cm',v:'# RAID 10 = Mirror (RAID1) + Stripe (RAID0)'},{c:'cm',v:'# Par1: '+d[0]+'+'+d[1]+' | Par2: '+d[2]+'+'+d[3]},{c:'p+c',v:'mdadm --zero-superblock /dev/'+d[0]+' /dev/'+d[1]+' /dev/'+d[2]+' /dev/'+d[3]},{c:'ok',v:'4 discos preparados'}]},
+    {label:'Criar RAID 10',desc:'<code>--layout=n2</code>: cada bloco gravado em 2 discos de pares diferentes (melhor leitura).',btn:'▶ Criar RAID 10',
+     action:function(){disks.slice(0,4).forEach(function(d){d.role='raid';});renderDisks();createArray('raid10');},
+     lines:[{c:'p+c',v:'mdadm --create /dev/md0 \\'},{c:'p+c',v:'  --level=10 \\'},{c:'p+c',v:'  --raid-devices=4 \\'},{c:'p+c',v:'  --layout=n2 \\'},{c:'p+c',v:'  /dev/'+d[0]+' /dev/'+d[1]+' /dev/'+d[2]+' /dev/'+d[3]},{c:'ok',v:'mdadm: array /dev/md0 started.'},{c:'o',v:'     0   active sync set-A  /dev/'+d[0]},{c:'o',v:'     1   active sync set-B  /dev/'+d[1]},{c:'o',v:'     2   active sync set-A  /dev/'+d[2]},{c:'ok',v:'     3   active sync set-B  /dev/'+d[3]},{c:'ok',v:'RAID 10 ativo — 40GB com alta performance e redundância'}]},
+    {label:'Formatar e salvar',desc:'Cria filesystem e persiste.',btn:'Finalizar',final:true,
+     lines:[{c:'p+c',v:'mkfs.ext4 -F /dev/md0 && mkdir -p /mnt/raid10'},{c:'ok',v:'Filesystem criado'},{c:'p+c',v:'mount /dev/md0 /mnt/raid10'},{c:'ok',v:'/dev/md0  40G  28K  38G  1%  /mnt/raid10'},{c:'p+c',v:'mdadm --detail --scan >> /etc/mdadm/mdadm.conf'},{c:'ok',v:'✓ RAID 10 pronto — performance máxima com redundância'},{c:'cm',v:'# Clique SIMULAR FALHA para testar!'}]}
+  ];}},
+
+lvm:{label:'LVM — Gerenciamento de Volumes',
+  info:'<b>LVM</b> abstrai armazenamento em 3 camadas: <b>PV</b> (Physical Volume) → <b>VG</b> (Volume Group) → <b>LV</b> (Logical Volume). Volumes redimensionáveis <b>online</b>, snapshots e migração sem parar o sistema.',
+  disksNeeded:3, cap:function(n,s){return n*s;}, overhead:function(){return 0;},
+  steps:function(d){return[
+    {label:'Criar Physical Volumes (PV)',desc:'<b>pvcreate</b>: transforma discos físicos em objetos gerenciáveis pelo LVM.',btn:'pvcreate',
+     action:function(){disks.slice(0,3).forEach(function(d){d.role='lvm';});renderDisks();},
+     lines:[{c:'cm',v:'# LVM Passo 1 — criar Physical Volumes (PV)'},{c:'p+c',v:'apt install lvm2 -y'},{c:'ok',v:'lvm2 instalado'},{c:'',v:''},{c:'p+c',v:'pvcreate /dev/'+d[0]+' /dev/'+d[1]+' /dev/'+d[2]},{c:'ok',v:'  Physical volume "/dev/'+d[0]+'" successfully created.'},{c:'ok',v:'  Physical volume "/dev/'+d[1]+'" successfully created.'},{c:'ok',v:'  Physical volume "/dev/'+d[2]+'" successfully created.'},{c:'',v:''},{c:'p+c',v:'pvdisplay --short'},{c:'o',v:'  /dev/'+d[0]+'  20.00g'},{c:'o',v:'  /dev/'+d[1]+'  20.00g'},{c:'o',v:'  /dev/'+d[2]+'  20.00g'}]},
+    {label:'Criar Volume Group (VG)',desc:'<b>vgcreate</b>: agrupa os 3 PVs num pool de <b>60GB</b> chamado <b>vg_data</b>.',btn:'vgcreate vg_data',
+     lines:[{c:'cm',v:'# LVM Passo 2 — criar Volume Group (pool de 60GB)'},{c:'p+c',v:'vgcreate vg_data /dev/'+d[0]+' /dev/'+d[1]+' /dev/'+d[2]},{c:'ok',v:'  Volume group "vg_data" successfully created'},{c:'',v:''},{c:'p+c',v:'vgdisplay vg_data'},{c:'o',v:'  VG Name    vg_data'},{c:'o',v:'  VG Size    59.99 GiB'},{c:'o',v:'  Free PE    15357 / 59.99 GiB'}]},
+    {label:'Criar Logical Volumes (LV)',desc:'<b>lvcreate</b>: partições flexíveis dentro do VG. Criamos 4: dados, logs, swap e backup.',btn:'Criar 4 LVs',
+     action:function(){createLVM();},
+     lines:[{c:'cm',v:'# LVM Passo 3 — criar Logical Volumes'},{c:'p+c',v:'lvcreate -L 20G -n lv_dados  vg_data'},{c:'ok',v:'  Logical volume "lv_dados" created.'},{c:'p+c',v:'lvcreate -L 10G -n lv_logs   vg_data'},{c:'ok',v:'  Logical volume "lv_logs" created.'},{c:'p+c',v:'lvcreate -L 5G  -n lv_swap   vg_data'},{c:'ok',v:'  Logical volume "lv_swap" created.'},{c:'p+c',v:'lvcreate -l 100%FREE -n lv_backup vg_data'},{c:'ok',v:'  Logical volume "lv_backup" created.'},{c:'',v:''},{c:'p+c',v:'lvdisplay --short'},{c:'o',v:'  /dev/vg_data/lv_dados   20.00g'},{c:'o',v:'  /dev/vg_data/lv_logs    10.00g'},{c:'o',v:'  /dev/vg_data/lv_swap     5.00g'},{c:'o',v:'  /dev/vg_data/lv_backup  24.99g'}]},
+    {label:'Formatar e montar LVs',desc:'Cada LV recebe seu filesystem: <b>ext4, xfs, swap</b>.',btn:'Formatar todos',
+     lines:[{c:'p+c',v:'mkfs.ext4 /dev/vg_data/lv_dados'},{c:'p+c',v:'mkfs.xfs  /dev/vg_data/lv_logs'},{c:'p+c',v:'mkswap    /dev/vg_data/lv_swap'},{c:'p+c',v:'mkfs.ext4 /dev/vg_data/lv_backup'},{c:'ok',v:'Filesystems criados'},{c:'p+c',v:'mkdir -p /mnt/{dados,logs,backup}'},{c:'p+c',v:'mount /dev/vg_data/lv_dados  /mnt/dados'},{c:'p+c',v:'mount /dev/vg_data/lv_logs   /mnt/logs'},{c:'p+c',v:'mount /dev/vg_data/lv_backup /mnt/backup'},{c:'p+c',v:'swapon /dev/vg_data/lv_swap'},{c:'ok',v:'Todos os LVs montados'}]},
+    {label:'Expandir LV online (sem parar!)',desc:'O poder do LVM: expande <b>lv_dados de 20G → 30G</b> com sistema rodando.',btn:'Expandir +10G',final:true,
+     lines:[{c:'cm',v:'# PODER DO LVM: expandir volume sem parar o sistema!'},{c:'p+c',v:'lvextend -L +10G /dev/vg_data/lv_dados'},{c:'ok',v:'  Size changed: 20.00 GiB → 30.00 GiB.'},{c:'p+c',v:'resize2fs /dev/vg_data/lv_dados'},{c:'ok',v:'Filesystem resized on-line (sem desmontar!)'},{c:'p+c',v:'df -h /mnt/dados'},{c:'ok',v:'/dev/mapper/vg_data-lv_dados  30G  8.1G  20G  29% /mnt/dados'},{c:'',v:''},{c:'ok',v:'✓ LVM configurado — 4 LVs, expansão online sem downtime!'}]}
+  ];}},
+
+'lvm-raid':{label:'LVM + RAID 5 combinado',
+  info:'<b>LVM sobre RAID 5:</b> O array RAID vira um PV do LVM. Você tem: <b>redundância</b> (1 disco tolerado) + <b>volumes flexíveis</b> + <b>snapshots</b> ao mesmo tempo.',
+  disksNeeded:3, cap:function(n,s){return (n-1)*s;}, overhead:function(n,s){return s;},
+  steps:function(d){return[
+    {label:'Criar RAID 5',desc:'Primeiro cria o array RAID 5 com 3 discos → <b>/dev/md0</b> com 40GB.',btn:'Criar RAID 5',
+     action:function(){disks.slice(0,3).forEach(function(d){d.role='raid';});renderDisks();createArray('lvm-raid');},
+     lines:[{c:'cm',v:'# LVM+RAID: RAID 5 primeiro, depois LVM por cima'},{c:'p+c',v:'mdadm --create /dev/md0 --level=5 --raid-devices=3 /dev/'+d[0]+' /dev/'+d[1]+' /dev/'+d[2]},{c:'ok',v:'mdadm: array /dev/md0 started.'},{c:'p+c',v:'while grep -q resync /proc/mdstat; do sleep 2; done'},{c:'ok',v:'Sync completo — /dev/md0 com 40GB pronto'}]},
+    {label:'PV no array RAID',desc:'<b>/dev/md0</b> vira um Physical Volume LVM. LVM gerencia o array como um único disco de 40GB.',btn:'pvcreate /dev/md0',
+     lines:[{c:'cm',v:'# pvcreate NO ARRAY (não nos discos físicos!)'},{c:'p+c',v:'pvcreate /dev/md0'},{c:'ok',v:'  Physical volume "/dev/md0" successfully created.'},{c:'',v:''},{c:'p+c',v:'vgcreate vg_raid /dev/md0'},{c:'ok',v:'  Volume group "vg_raid" successfully created'},{c:'p+c',v:'vgdisplay vg_raid | grep "VG Size"'},{c:'o',v:'  VG Size   39.98 GiB  ← RAID5: (3-1)×20GB'}]},
+    {label:'Criar LVs',desc:'Cria volumes lógicos <i>dentro</i> do array redundante.',btn:'Criar LVs',
+     action:function(){createLVM();},
+     lines:[{c:'p+c',v:'lvcreate -L 20G -n lv_dados  vg_raid'},{c:'ok',v:'  Logical volume "lv_dados" created.'},{c:'p+c',v:'lvcreate -L 10G -n lv_backup vg_raid'},{c:'ok',v:'  Logical volume "lv_backup" created.'},{c:'p+c',v:'lvcreate -l 100%FREE -n lv_reserve vg_raid'},{c:'ok',v:'  Logical volume "lv_reserve" created.'}]},
+    {label:'Snapshot LVM',desc:'<b>Snapshot</b>: preserva estado atual em milissegundos. Sistema continua rodando!',btn:'Criar snapshot',
+     lines:[{c:'cm',v:'# Snapshot: backup instantâneo sem parar'},{c:'p+c',v:'lvcreate -L 3G -s -n lv_snap20250305 /dev/vg_raid/lv_dados'},{c:'ok',v:'  Logical volume "lv_snap20250305" created.'},{c:'',v:''},{c:'p+c',v:'mount -o ro /dev/vg_raid/lv_snap20250305 /mnt/snap'},{c:'p+c',v:'tar -czf /backup/snap.tar.gz -C /mnt/snap .'},{c:'ok',v:'Backup do snapshot concluído — dados do momento exato'}]},
+    {label:'Montar e finalizar',desc:'Monta os volumes. <b>Redundância (RAID5) + Flexibilidade (LVM)</b> ao mesmo tempo!',btn:'Finalizar',final:true,
+     lines:[{c:'p+c',v:'mkfs.ext4 /dev/vg_raid/lv_dados'},{c:'p+c',v:'mkfs.xfs  /dev/vg_raid/lv_backup'},{c:'p+c',v:'mount /dev/vg_raid/lv_dados  /mnt/dados'},{c:'p+c',v:'mount /dev/vg_raid/lv_backup /mnt/backup'},{c:'p+c',v:'lsblk | grep -E "md|vg"'},{c:'ok',v:'md0           40G  raid5'},{c:'ok',v:'└─vg_raid-lv_dados  20G  lvm  /mnt/dados'},{c:'',v:''},{c:'ok',v:'✓ LVM+RAID — Redundância + volumes flexíveis + snapshots!'}]}
+  ];}}
+};
+
+var FAIL_SCRIPTS={
+  raid0:{
+    fail:function(){return[{c:'cm',v:'# ⚡ SIMULANDO FALHA — RAID 0 (SEM REDUNDÂNCIA!)'},{c:'err',v:'[  423.881] /dev/sda: FAILED — SATA link down'},{c:'err',v:'[  423.882] md/raid0:md0: Disk failure — ARRAY FAILED!'},{c:'',v:''},{c:'p+c',v:'cat /proc/mdstat'},{c:'err',v:'md0 : inactive sda[0](F) sdb[1]'},{c:'',v:''},{c:'err',v:'⚠ RAID 0 — DADOS IRRECUPERÁVEIS sem backup!'},{c:'cm',v:'# Clique REPARAR para recriar (dados perdidos)'}];},
+    repair:function(){return[{c:'cm',v:'# Recriando (dados foram perdidos)'},{c:'p+c',v:'mdadm --stop /dev/md0'},{c:'p+c',v:'mdadm --create /dev/md0 --level=0 --raid-devices=2 /dev/sda /dev/sdb'},{c:'ok',v:'Array recriado — restaure dados do backup!'},{c:'err',v:'(Os dados originais não podem ser recuperados)'}];}
+  },
+  raid1:{
+    fail:function(){return[{c:'cm',v:'# ⚡ SIMULANDO FALHA — RAID 1 (espelho)'},{c:'err',v:'[  892.441] /dev/sda: FAILED'},{c:'tinf',v:'[  892.442] md/raid1:md0: continuing on 1 device  ← SISTEMA CONTINUA!'},{c:'',v:''},{c:'p+c',v:'cat /proc/mdstat'},{c:'o',v:'md0 : active raid1 sdb[1]'},{c:'ok',v:'      [2/1] [_U]  ← sdb OK, sistema funcionando!'},{c:'ok',v:'✓ RAID 1 sobreviveu! sdb serve os dados. Clique REPARAR.'}];},
+    repair:function(){return[{c:'cm',v:'# Substituindo disco falho'},{c:'p+c',v:'mdadm /dev/md0 --remove /dev/sda'},{c:'ok',v:'hot removed /dev/sda'},{c:'p+c',v:'mdadm /dev/md0 --add /dev/sdc'},{c:'ok',v:'mdadm: added /dev/sdc — rebuild iniciado!'},{c:'o',v:'[========>...........]  recovery = 42.8%'},{c:'ok',v:'✓ RAID 1 reconstruído — dados preservados!'}];}
+  },
+  raid5:{
+    fail:function(){return[{c:'cm',v:'# ⚡ SIMULANDO FALHA — RAID 5 (paridade)'},{c:'err',v:'[  445.218] /dev/sda: FAILED'},{c:'tinf',v:'[  445.219] md/raid5:md0: array DEGRADADO mas OK!'},{c:'',v:''},{c:'p+c',v:'cat /proc/mdstat'},{c:'o',v:'md0 : active raid5 sdc[2] sdb[1] sda[0](F)'},{c:'ok',v:'      [3/2] [_UU]  ← 2 discos + paridade OK'},{c:'tinf',v:'Hot-spare sdd[3] ativado — rebuild automático!'},{c:'ok',v:'✓ RAID 5 sobreviveu! Hot-spare reconstruindo. Clique REPARAR.'}];},
+    repair:function(){return[{c:'cm',v:'# Rebuild via hot-spare'},{c:'p+c',v:'mdadm --detail /dev/md0 | grep Rebuild'},{c:'o',v:'Rebuild Status : 78%'},{c:'ok',v:'Rebuild concluído!'},{c:'p+c',v:'cat /proc/mdstat'},{c:'ok',v:'md0 : active raid5 sdd[3] sdc[2] sdb[1]  [UUU]'},{c:'ok',v:'✓ RAID 5 recuperado com hot-spare!'}];}
+  },
+  raid6:{
+    fail:function(){return[{c:'cm',v:'# ⚡ SIMULANDO 2 FALHAS — RAID 6'},{c:'err',v:'[  512.001] /dev/sda: FAILED — falha 1'},{c:'err',v:'[  512.850] /dev/sdb: FAILED — falha 2'},{c:'tinf',v:'md/raid6:md0: 2 falhas — DEGRADADO mas ainda funcional!'},{c:'p+c',v:'cat /proc/mdstat'},{c:'ok',v:'md0 : active raid6 sdc[2] sdd[3]  [4/2] [__UU]'},{c:'ok',v:'✓ RAID 6 sobreviveu a 2 falhas! (RAID 5 teria falhado aqui)'}];},
+    repair:function(){return[{c:'p+c',v:'mdadm /dev/md0 --remove /dev/sda && mdadm /dev/md0 --remove /dev/sdb'},{c:'p+c',v:'mdadm /dev/md0 --add /dev/sde && mdadm /dev/md0 --add /dev/sdf'},{c:'ok',v:'2 novos discos adicionados — rebuild duplo!'},{c:'ok',v:'✓ RAID 6 reconstruído com 2 novos discos'}];}
+  },
+  raid10:{
+    fail:function(){return[{c:'cm',v:'# ⚡ SIMULANDO FALHA — RAID 10 (1 disco do par)'},{c:'err',v:'[  301.441] /dev/sda falhou (par 1: sda+sdb)'},{c:'tinf',v:'md/raid10: sda removido — sdb (mirror) assumiu o par!'},{c:'ok',v:'      [4/3] [_UUU]  ← par1 degradado, par2 íntegro, OK!'},{c:'ok',v:'✓ RAID 10 sobreviveu — sdb serve o par 1. Clique REPARAR.'}];},
+    repair:function(){return[{c:'p+c',v:'mdadm /dev/md0 --remove /dev/sda'},{c:'p+c',v:'mdadm /dev/md0 --add /dev/sde'},{c:'ok',v:'Novo disco sde adicionado ao par 1 — sincronizando...'},{c:'ok',v:'✓ RAID 10 reconstruído — par 1 espelhado novamente!'}];}
+  }
+};
+
+/* ═══ TERMINAL ═══ */
+var termEl=document.getElementById('term');
+function getDelay(){var v=parseInt(document.getElementById('spd').value);return[80,35,15,6,2][v-1];}
+document.getElementById('spd').addEventListener('input',function(){document.getElementById('spd-lbl').textContent=this.value+'×';});
+
+function esc(s){return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function addLine(cls,txt){
+  var d=document.createElement('div');d.className='tl';
+  var clsMap={o:'to',ok:'tok',err:'terr',tinf:'tinf',cm:'tcmt'};
+  if(cls==='p+c'){
+    d.innerHTML='<span class="tp">root@debian13</span><span class="to">:~# </span><span class="tc">'+esc(txt)+'</span>';
+  } else if(cls===''||!cls){
+    d.innerHTML='<span class="to"> </span>';
+  } else {
+    d.innerHTML='<span class="'+(clsMap[cls]||'to')+'">'+esc(txt)+'</span>';
+  }
+  termEl.appendChild(d);termEl.scrollTop=termEl.scrollHeight;
+}
+function typeLines(lines,cb){
+  var i=0;
+  function next(){
+    if(i>=lines.length){if(cb)cb();return;}
+    var line=lines[i++];addLine(line.c,line.v);
+    setTimeout(next,getDelay());
+  }next();
+}
+function clearTerm(){termEl.innerHTML='';addLine('cm','# Terminal limpo');addLine('p+c','');}
+
+/* ═══ DISKS ═══ */
+function renderDisks(){
+  var el=document.getElementById('disk-list');el.innerHTML='';
+  disks.forEach(function(d){
+    var div=document.createElement('div');
+    div.className='dcard'+(d.role==='raid'?' inuse':d.role==='lvm'?' lvm':d.failed?' failed':'');
+    div.innerHTML='<div class="dcard-row"><span style="font-size:13px">'+(d.failed?'💀':d.role==='free'?'💿':d.role==='raid'?'🔴':'🟢')+'</span><span class="dname">/dev/'+d.id+'</span><span style="font-size:9px;color:var(--dim)">20GB</span><span class="drole '+(d.failed?'fail':d.role)+'">'+( d.failed?'FALHA':d.role==='free'?'LIVRE':d.role.toUpperCase())+'</span></div>';
+    el.appendChild(div);
+  });
+}
+renderDisks();
+
+/* ═══ GUIDE ═══ */
+function renderGuide(){
+  var el=document.getElementById('guide-steps');el.innerHTML='';
+  steps.forEach(function(step,i){
+    var div=document.createElement('div');
+    var done=i<currentStepIndex;var active=i===currentStepIndex;
+    div.className='step'+(active?' active-step':done?' done-step':'');
+    div.innerHTML='<div class="snum">'+(done?'✓':(i+1))+'</div>'
+      +'<div class="stxt"><b>'+step.label+'</b> — '+step.desc+'</div>'
+      +(active?'<button class="sbtn" onclick="runCurrentStep()">'+step.btn+'</button>':'');
+    el.appendChild(div);
+  });
+}
+
+/* ═══ TYPE SELECTION ═══ */
+function selectType(type){
+  if(running)return;
+  currentType=type;
+  document.querySelectorAll('.tbtn').forEach(function(b){b.classList.remove('active');});
+  document.getElementById('tb-'+type).classList.add('active');
+  var tmap={raid0:'c0',raid1:'c1',raid5:'c5',raid6:'c6',raid10:'c10'};
+  document.querySelectorAll('.ctbl tr').forEach(function(r){r.classList.remove('hi');});
+  if(tmap[type])document.getElementById(tmap[type]).classList.add('hi');
+  var guide=GUIDES[type];
+  document.getElementById('info-bar').innerHTML=guide.info;
+  var n=guide.disksNeeded;
+  var dIds=disks.slice(0,n).map(function(d){return d.id;});
+  steps=guide.steps(dIds);
+  currentStepIndex=0;failDone=false;
+  renderGuide();
+  document.getElementById('btn-run').disabled=false;
+  document.getElementById('btn-fail').style.display='none';
+  document.getElementById('btn-repair').style.display='none';
+}
+selectType('raid0');
+
+/* ═══ STEP EXECUTION ═══ */
+function runCurrentStep(){
+  if(running||currentStepIndex>=steps.length)return;
+  running=true;
+  document.getElementById('btn-run').disabled=true;
+  var step=steps[currentStepIndex];
+  addLine('','');
+  addLine('cm','─'.repeat(52));
+  addLine('cm','  PASSO '+(currentStepIndex+1)+': '+step.label.toUpperCase());
+  addLine('cm','─'.repeat(52));
+  typeLines(step.lines,function(){
+    if(step.action)step.action();
+    running=false;
+    addLine('','');addLine('p+c','');
+    if(step.final){
+      currentStepIndex++;renderGuide();
+      updateStats();
+      document.getElementById('btn-run').disabled=true;
+      if(currentType.startsWith('raid')&&!currentType.includes('lvm')){
+        document.getElementById('btn-fail').style.display='';
+      }
+      notify('✓ '+GUIDES[currentType].label+' configurado!','ok');
+    } else {
+      currentStepIndex++;renderGuide();
+      document.getElementById('btn-run').disabled=false;
+      notify('Passo '+(currentStepIndex)+' concluído — clique no botão do próximo passo','');
+    }
+  });
+}
+
+/* ═══ FAIL/REPAIR ═══ */
+function doFail(){
+  if(running||failDone)return;
+  var fs=FAIL_SCRIPTS[currentType];if(!fs)return;
+  running=true;document.getElementById('btn-fail').disabled=true;
+  disks[0].failed=true;renderDisks();
+  addLine('','');addLine('err','⚡ SIMULANDO FALHA DE DISCO /dev/'+disks[0].id);
+  typeLines(fs.fail(),function(){
+    running=false;failDone=true;
+    addLine('','');addLine('p+c','');
+    document.getElementById('btn-repair').style.display='';
+    notify('⚡ Falha simulada — clique REPARAR','warn');
+  });
+}
+function doRepair(){
+  if(running)return;
+  var fs=FAIL_SCRIPTS[currentType];if(!fs)return;
+  running=true;document.getElementById('btn-repair').disabled=true;
+  addLine('','');addLine('ok','↩ Iniciando reparação...');
+  typeLines(fs.repair(),function(){
+    disks[0].failed=false;renderDisks();
+    running=false;failDone=false;
+    document.getElementById('btn-fail').disabled=false;
+    document.getElementById('btn-repair').disabled=false;
+    addLine('','');addLine('p+c','');
+    notify('✓ Array reparado!','ok');
+  });
+}
+
+/* ═══ STATS ═══ */
+function createArray(type){
+  var guide=GUIDES[type||currentType];
+  var n=guide.disksNeeded,s=20;
+  var cap=guide.cap(n,s);
+  var over=guide.overhead(n,s);
+  var eff=Math.round(cap/(n*s)*100);
+  document.getElementById('s-avail').textContent=cap+' GB';
+  document.getElementById('s-over').textContent=over+' GB';
+  var effEl=document.getElementById('s-eff');
+  effEl.textContent=eff+'%';
+  effEl.className='mv '+(eff>75?'g':eff>50?'o':'r');
+  var bar=document.getElementById('segbar');
+  bar.innerHTML='<div class="seg" style="flex:'+cap+';background:rgba(61,220,132,.3)"></div><div class="seg" style="flex:'+(over||1)+';background:rgba(255,140,66,.18)"></div>';
+  document.getElementById('arr-list').innerHTML='<div style="color:var(--orange);font-size:9.5px;font-weight:600">/dev/md0 — '+(guide.label.split('—')[0].trim())+'</div><div style="font-size:8.5px;color:var(--dim)">'+(n)+' discos · '+cap+'GB úteis</div>';
+  document.getElementById('h-arrays').textContent='1';
+  document.getElementById('h-cap').textContent=cap+'G';
+}
+function createLVM(){
+  document.getElementById('lv-list').innerHTML='<div style="font-size:9px;color:rgba(61,220,132,.8);margin-bottom:2px">VG: vg_data (60GB)</div><div style="font-size:9px;color:var(--dim);line-height:1.9">lv_dados — 20GB ext4<br>lv_logs — 10GB xfs<br>lv_swap — 5GB swap<br>lv_backup — 25GB ext4</div>';
+  document.getElementById('h-lvs').textContent='4';
+}
+function updateStats(){
+  var guide=GUIDES[currentType];
+  var n=guide.disksNeeded,cap=guide.cap(n,20);
+  document.getElementById('h-cap').textContent=cap+'G';
+}
+function resetAll(){
+  if(running)return;
+  disks.forEach(function(d){d.role='free';d.failed=false;});
+  renderDisks();
+  document.getElementById('h-arrays').textContent='0';
+  document.getElementById('h-lvs').textContent='0';
+  document.getElementById('h-cap').textContent='0G';
+  document.getElementById('s-avail').textContent='—';
+  document.getElementById('s-over').textContent='—';
+  document.getElementById('s-eff').textContent='—';
+  document.getElementById('segbar').innerHTML='<div class="seg" style="flex:6;background:rgba(68,136,255,.12)"></div>';
+  document.getElementById('arr-list').innerHTML='<span style="color:rgba(68,136,255,.25);font-size:9px">Nenhum array</span>';
+  document.getElementById('lv-list').innerHTML='<span style="color:rgba(68,136,255,.25);font-size:9px">Nenhum LV</span>';
+  document.getElementById('btn-fail').style.display='none';
+  document.getElementById('btn-repair').style.display='none';
+  document.getElementById('btn-run').disabled=false;
+  clearTerm();selectType(currentType);
+  notify('↺ Reset completo');
+}
+
+/* ═══ NOTIFY ═══ */
+var nt;
+function notify(msg,type){
+  var n=document.getElementById('notif');
+  n.textContent=msg;n.className='show'+(type?' notif-'+type:'');
+  clearTimeout(nt);nt=setTimeout(function(){n.className='';},3500);
+}
+</script>
+</body>
+</html>
